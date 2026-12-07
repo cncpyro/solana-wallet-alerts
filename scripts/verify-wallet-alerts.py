@@ -98,10 +98,30 @@ def grant_notifications_from_dialog():
         time.sleep(0.6)
 
 
+def report_failure():
+    try:
+        screenshot("failure-screen.png")
+        activity = adb("shell", "dumpsys", "activity", "activities")
+        for line in activity.splitlines():
+            if "mResumedActivity" in line or "topResumedActivity" in line:
+                print(line.strip(), flush=True)
+        errors = adb("shell", "logcat", "-d", "-t", "1500", "AndroidRuntime:E", "ReactNativeJS:E", "ReactNative:E", "System.err:W", "*:S")
+        cleaned = re.sub(r"CG-[A-Za-z0-9_-]{16,}|\b[1-9A-HJ-NP-Za-km-z]{30,}\b", "[redacted]", errors)
+        for line in cleaned.splitlines()[-65:]:
+            print(line, flush=True)
+    except (subprocess.SubprocessError, OSError):
+        print("The emulator could not return its startup diagnostics.", flush=True)
+
+
 def main():
     EVIDENCE.mkdir(exist_ok=True)
-    adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
-    find(("Connect wallet",), APP, timeout=50)
+    try:
+        launch = adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
+        print(launch.strip(), flush=True)
+        find(("Connect wallet",), APP, timeout=40)
+    except Exception:
+        report_failure()
+        raise
     process = subprocess.Popen(
         ["adb", "shell", "screenrecord", "--bit-rate", "5000000", "--time-limit", "170", RECORDING]
     )
@@ -147,7 +167,7 @@ def main():
         screenshot("03-android-notification.png")
         time.sleep(3)
     except Exception:
-        screenshot("failure-screen.png")
+        report_failure()
         raise
     finally:
         running = adb("shell", "pidof", "screenrecord").strip() if process.poll() is None else ""
