@@ -1,5 +1,5 @@
-import { WalletFeatureEntry } from '@/features/wallet/wallet-feature-entry'
+import { WalletAlerts } from '@/features/wallet-alerts/wallet-alerts'
 
 export default function Wallet() {
-  return <WalletFeatureEntry />
+  return <WalletAlerts />
 }

@@ -8,7 +8,7 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "blockedPermissions": ["android.permission.SYSTEM_ALERT_WINDOW"],
-      "package": "com.anonymous.solana_wallet_alerts",
+      "package": "com.cnccoding.solanawalletalerts",
       "predictiveBackGestureEnabled": false
     },
     "experiments": {
@@ -41,10 +41,13 @@
         }
       ],
       "expo-status-bar",
-      "expo-font"
+      "expo-font",
+      "expo-background-task",
+      "expo-notifications"
     ],
     "scheme": "solana-wallet-alerts",
     "slug": "solana-wallet-alerts",
+    "version": "1.0.0",
     "userInterfaceStyle": "automatic",
     "web": {
       "favicon": "./assets/images/favicon.png",
