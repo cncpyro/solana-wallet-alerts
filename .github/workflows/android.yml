@@ -1,12 +1,18 @@
 name: Build and verify the Seeker release
 on:
   workflow_dispatch:
+    inputs:
+      apk_build_run:
+        description: Completed build run ID to reuse after an emulator test change
+        required: false
+        type: string
 permissions:
   contents: read
 jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 50
+    if: inputs.apk_build_run == ''
     env:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
@@ -51,14 +57,34 @@ jobs:
           if-no-files-found: error
   emulator:
     needs: build
+    if: ${{ !cancelled() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.apk_build_run != '')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 12
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - name: Verify a reused APK was built from the same application sources
+        if: inputs.apk_build_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          BUILD_RUN: ${{ inputs.apk_build_run }}
+        run: |
+          [[ "$BUILD_RUN" =~ ^[0-9]+$ ]]
+          build_id=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq '.head_sha')
+          test "$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq '.head_branch')" = main
+          test "$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/jobs" --jq 'any(.jobs[]; .name == "build" and .conclusion == "success")')" = true
+          git diff --exit-code "$build_id" HEAD -- app.json package.json package-lock.json index.js polyfill.js metro.config.js src/ assets/
       - uses: actions/download-artifact@v5
         with:
           name: release-apk
           path: release/
+          run-id: ${{ inputs.apk_build_run || github.run_id }}
+          github-token: ${{ github.token }}
       - name: Verify download and install official Fake Wallet
         run: |
           (cd release && sha256sum --check SHA256SUMS)
@@ -91,16 +117,19 @@ jobs:
           if-no-files-found: ignore
   publish:
     if: github.ref == 'refs/heads/main'
-    needs: [build, emulator]
+    needs: emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/download-artifact@v5
         with:
           name: release-apk
           path: release/
+          run-id: ${{ inputs.apk_build_run || github.run_id }}
+          github-token: ${{ github.token }}
       - uses: actions/download-artifact@v5
         with:
           name: emulator-review
