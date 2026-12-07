@@ -105,9 +105,15 @@ def report_failure():
         for line in activity.splitlines():
             if "mResumedActivity" in line or "topResumedActivity" in line:
                 print(line.strip(), flush=True)
-        errors = adb("shell", "logcat", "-d", "-t", "1500", "AndroidRuntime:E", "ReactNativeJS:E", "ReactNative:E", "System.err:W", "*:S")
-        cleaned = re.sub(r"CG-[A-Za-z0-9_-]{16,}|\b[1-9A-HJ-NP-Za-km-z]{30,}\b", "[redacted]", errors)
-        for line in cleaned.splitlines()[-65:]:
+        crashes = adb("shell", "logcat", "-d", "-b", "crash")
+        messages = adb("shell", "logcat", "-d", "-b", "main", "-b", "system", "-b", "events")
+        interesting = [
+            line for line in messages.splitlines()
+            if APP in line or re.search(r"ReactNativeJS|AndroidRuntime|FATAL EXCEPTION|Fatal signal|SoLoader|am_crash", line)
+        ]
+        cleaned = re.sub(r"CG-[A-Za-z0-9_-]{16,}|\b[1-9A-HJ-NP-Za-km-z]{30,}\b", "[redacted]", crashes + "\n" + "\n".join(interesting[-75:]))
+        print("Crash buffer and matching app messages:", flush=True)
+        for line in cleaned.splitlines()[-115:]:
             print(line, flush=True)
     except (subprocess.SubprocessError, OSError):
         print("The emulator could not return its startup diagnostics.", flush=True)
@@ -116,9 +122,10 @@ def report_failure():
 def main():
     EVIDENCE.mkdir(exist_ok=True)
     try:
+        adb("shell", "logcat", "-c", "-b", "main", "-b", "system", "-b", "events", "-b", "crash")
         launch = adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
         print(launch.strip(), flush=True)
-        find(("Connect wallet",), APP, timeout=40)
+        find(("Connect wallet",), APP, timeout=16)
     except Exception:
         report_failure()
         raise
