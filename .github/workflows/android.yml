@@ -1,0 +1,53 @@
+name: Android wallet test
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android.yml', 'app.json', 'package*.json', 'src/**', 'scripts/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  wallet:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      CI: '1'
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build the Android APK
+        run: |
+          npm ci --no-audit --no-fund
+          npx expo prebuild --platform android --no-install
+          cd android
+          ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=x86_64
+      - name: Download and verify Solana Mobile Fake Wallet
+        run: |
+          curl --fail --silent --show-error --location --retry 2 --output /tmp/fakewallet.apk 'https://github.com/solana-mobile/mobile-wallet-adapter/releases/download/v2.2.0/fakewallet-v1-release.apk'
+          echo '8951e22a09a91fb8525805e300d02b5685e03f7b4853d4295b9057c461ab59a2  /tmp/fakewallet.apk' | sha256sum --check
+      - name: Grant access to KVM on the hosted runner
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Connect and sign with a test wallet
+        uses: ReactiveCircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: |
+            adb install /tmp/fakewallet.apk
+            adb install android/app/build/outputs/apk/release/app-release.apk
+            python3 scripts/verify-wallet-template.py
