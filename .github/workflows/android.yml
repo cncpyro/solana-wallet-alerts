@@ -78,7 +78,7 @@ jobs:
           build_id=$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq '.head_sha')
           test "$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN" --jq '.head_branch')" = main
           test "$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/jobs" --jq 'any(.jobs[]; .name == "build" and .conclusion == "success")')" = true
-          git diff --exit-code "$build_id" HEAD -- app.json package.json package-lock.json index.js polyfill.js metro.config.js src/ assets/
+          git diff --exit-code "$build_id" HEAD -- app.json package.json package-lock.json index.js polyfill.js metro.config.js src/ assets/ plugins/
       - uses: actions/download-artifact@v5
         with:
           name: release-apk
