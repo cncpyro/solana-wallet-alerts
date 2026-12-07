@@ -43,7 +43,8 @@
       "expo-status-bar",
       "expo-font",
       "expo-background-task",
-      "expo-notifications"
+      "expo-notifications",
+      "./plugins/with-android-release.cjs"
     ],
     "scheme": "solana-wallet-alerts",
     "slug": "solana-wallet-alerts",
