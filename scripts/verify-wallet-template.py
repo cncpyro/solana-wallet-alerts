@@ -16,25 +16,33 @@ def adb(*args):
 def visible_nodes():
     adb("shell", "uiautomator", "dump", "/sdcard/wallet-test.xml")
     xml = adb("shell", "cat", "/sdcard/wallet-test.xml")
-    return list(ET.fromstring(xml).iter("node"))
+    root = ET.fromstring(xml)
+    parents = {child: parent for parent in root.iter("node") for child in parent}
+    return list(root.iter("node")), parents
 
 
-def wait_for(labels, package, *, dismiss_labels=(), scroll=False, timeout=35):
+def wait_for(labels, package, *, action=False, scroll=False, timeout=35):
     end = time.monotonic() + timeout
     candidate_labels = {label.casefold() for label in labels}
     while time.monotonic() < end:
         try:
-            nodes = visible_nodes()
+            nodes, parents = visible_nodes()
         except (subprocess.SubprocessError, ET.ParseError):
             time.sleep(1)
             continue
         for node in nodes:
             value = node.get("text", "").strip() or node.get("content-desc", "").strip()
-            if node.get("package", "").startswith(package) and value.casefold() in candidate_labels:
+            if not node.get("package", "").startswith(package) or value.casefold() not in candidate_labels:
+                continue
+            if not action:
                 return node
-            if value in dismiss_labels and node.get("package", "").startswith("com.android.permissioncontroller"):
-                tap(node)
-                break
+
+            # Text labels can match the action caption. Tap only a node with a button action.
+            target = node
+            while target is not None and target.get("package", "").startswith(package):
+                if target.get("clickable") == "true" and target.get("enabled") == "true":
+                    return target
+                target = parents.get(target)
         if scroll:
             size = adb("shell", "wm", "size")
             width, height = map(int, re.findall(r"(\d+)x(\d+)", size)[-1])
@@ -51,12 +59,12 @@ def tap(node):
 
 def main():
     adb("shell", "monkey", "-p", APP, "-c", "android.intent.category.LAUNCHER", "1")
-    tap(wait_for(("Connect Wallet",), APP, timeout=45))
-    tap(wait_for(("Authorize", "Approve", "Allow"), FAKE_WALLET_PREFIX))
-    tap(wait_for(("Tools", "Tools, tab, 2 of 3"), APP))
-    tap(wait_for(("Wallet actions",), APP))
-    tap(wait_for(("Sign Message",), APP, scroll=True))
-    tap(wait_for(("Sign", "Sign message(s)", "Approve"), FAKE_WALLET_PREFIX))
+    tap(wait_for(("Connect Wallet",), APP, action=True, timeout=45))
+    tap(wait_for(("Authorize", "Approve", "Allow"), FAKE_WALLET_PREFIX, action=True))
+    tap(wait_for(("Tools", "Tools, tab, 2 of 3"), APP, action=True))
+    tap(wait_for(("Wallet actions",), APP, action=True))
+    tap(wait_for(("Sign Message",), APP, action=True, scroll=True))
+    tap(wait_for(("Sign", "Sign message(s)", "Approve"), FAKE_WALLET_PREFIX, action=True))
     wait_for(("Message signed",), APP)
     print("Official template connected to Fake Wallet and received a signed message through MWA.")
 
