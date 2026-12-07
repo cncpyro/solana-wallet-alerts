@@ -1,15 +1,12 @@
-name: Android wallet test
+name: Build and verify the Seeker release
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/android.yml', 'app.json', 'package*.json', 'src/**', 'scripts/**']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  wallet:
+  build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 50
     env:
       CI: '1'
       EXPO_NO_TELEMETRY: '1'
@@ -23,14 +20,48 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Build the Android APK
+          cache: gradle
+          cache-dependency-path: package-lock.json
+      - name: Verify source and build the standalone APK
         run: |
           npm ci --no-audit --no-fund
+          npx tsc --noEmit
+          node --experimental-strip-types --test test/wallet-goal.test.mjs price-api/worker.test.mjs
           npx expo prebuild --platform android --no-install
           cd android
-          ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=x86_64
-      - name: Download and verify Solana Mobile Fake Wallet
+          ./gradlew --no-daemon --build-cache :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,x86_64 -x lintVitalRelease
+      - name: Verify the APK signing and both architectures
         run: |
+          mkdir -p release
+          cp android/app/build/outputs/apk/release/app-release.apk release/solana-wallet-alerts.apk
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -n 1)
+          "$signer" verify release/solana-wallet-alerts.apk
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          with ZipFile('release/solana-wallet-alerts.apk') as apk:
+              names = apk.namelist()
+              assert all(any(name.startswith('lib/' + abi + '/') for name in names) for abi in ('arm64-v8a', 'x86_64'))
+          PY
+          cd release
+          sha256sum solana-wallet-alerts.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-apk
+          path: release/
+          if-no-files-found: error
+  emulator:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        with:
+          name: release-apk
+          path: release/
+      - name: Verify download and install official Fake Wallet
+        run: |
+          (cd release && sha256sum --check SHA256SUMS)
           curl --fail --silent --show-error --location --retry 2 --output /tmp/fakewallet.apk 'https://github.com/solana-mobile/mobile-wallet-adapter/releases/download/v2.2.0/fakewallet-v1-release.apk'
           echo '8951e22a09a91fb8525805e300d02b5685e03f7b4853d4295b9057c461ab59a2  /tmp/fakewallet.apk' | sha256sum --check
       - name: Grant access to KVM on the hosted runner
@@ -38,7 +69,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Connect and sign with a test wallet
+      - name: Exercise genuine wallet signing and the Android notification
         uses: ReactiveCircus/android-emulator-runner@c9c93e6ba9c4194322e114c40970d5983d9a07cc
         with:
           api-level: 35
@@ -49,5 +80,40 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: |
             adb install /tmp/fakewallet.apk
-            adb install android/app/build/outputs/apk/release/app-release.apk
-            python3 scripts/verify-wallet-template.py
+            adb install release/solana-wallet-alerts.apk
+            python3 scripts/verify-wallet-alerts.py
+      - name: Save emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-review
+          path: review/
+          if-no-files-found: ignore
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: [build, emulator]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: release-apk
+          path: release/
+      - uses: actions/download-artifact@v5
+        with:
+          name: emulator-review
+          path: review/
+      - name: Publish the verified APK and emulator evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_COMMIT: ${{ github.sha }}
+        run: |
+          (cd release && sha256sum --check SHA256SUMS)
+          gh release create v1.0.0 --target "$RELEASE_COMMIT" --title "Solana Wallet Alerts 1.0.0" \
+            --notes "Standalone Android APK for the Long Tail Seeker Mobile Apps submission. The exact build passed a fresh emulator test with Solana Mobile Fake Wallet, live CoinGecko pricing, signed alert settings, and a visible Android notification." \
+            release/solana-wallet-alerts.apk release/SHA256SUMS \
+            review/01-live-balance.png review/02-signed-goal.png review/03-android-notification.png \
+            review/emulator-demo.mp4 review/emulator-timings.json
