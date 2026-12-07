@@ -129,10 +129,11 @@ def main():
         find(("$50.00 below goal", "Goal covered"), APP, scroll=True)
         mark("goal_preview")
         tap(find(("Sign alert settings",), APP, action=True, scroll=True))
-        approval = find(("Sign", "Sign message(s)", "Approve", "Authorize"), FAKE_WALLET, action=True)
-        if "Authorize" in labels_for(approval):
-            tap(approval)
-            approval = find(("Sign", "Sign message(s)", "Approve"), FAKE_WALLET, action=True)
+        request = find(("Sign message(s)", "Authorize dapp"), FAKE_WALLET)
+        if any(label.casefold() == "authorize dapp" for label in labels_for(request)):
+            tap(find(("Authorize",), FAKE_WALLET, action=True))
+            find(("Sign message(s)",), FAKE_WALLET)
+        approval = find(("Authorize",), FAKE_WALLET, action=True)
         mark("wallet_signature_prompt")
         time.sleep(2.5)
         tap(approval)
