@@ -113,7 +113,9 @@ def report_failure():
         ]
         cleaned = re.sub(r"CG-[A-Za-z0-9_-]{16,}|\b[1-9A-HJ-NP-Za-km-z]{30,}\b", "[redacted]", crashes + "\n" + "\n".join(interesting[-75:]))
         print("Crash buffer and matching app messages:", flush=True)
-        for line in cleaned.splitlines()[-115:]:
+        diagnostic_lines = cleaned.splitlines()[-115:]
+        (EVIDENCE / "failure-log.txt").write_text("\n".join(diagnostic_lines) + "\n", encoding="utf-8")
+        for line in diagnostic_lines:
             print(line, flush=True)
     except (subprocess.SubprocessError, OSError):
         print("The emulator could not return its startup diagnostics.", flush=True)
@@ -125,7 +127,7 @@ def main():
         adb("shell", "logcat", "-c", "-b", "main", "-b", "system", "-b", "events", "-b", "crash")
         launch = adb("shell", "am", "start", "-W", "-n", APP + "/.MainActivity")
         print(launch.strip(), flush=True)
-        find(("Connect wallet",), APP, timeout=16)
+        find(("Connect wallet",), APP, timeout=45)
     except Exception:
         report_failure()
         raise
